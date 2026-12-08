@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="css/style.css">
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" defer></script>
   <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/mustache.js/4.2.0/mustache.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/mustache@4.2.0/mustache.min.js"></script>
   <script src="js/script.js" defer></script>
 </head>
 <body>
@@ -30,8 +30,8 @@
     </section>
 
     <nav class="tabs nav nav-pills gap-2 mb-4" aria-label="Main sections">
-      <button class="tab nav-link active" data-section="search-section">Search results</button>
-      <button class="tab nav-link" data-section="collection-section">Fantasy collection</button>
+      <button class="tab nav-link active" aria-pressed="true" aria-controls="search-section" data-section="search-section">Search results</button>
+      <button class="tab nav-link" aria-pressed="false" aria-controls="collection-section" data-section="collection-section">Fantasy collection</button>
     </nav>
 
     <div class="row g-4">
@@ -40,21 +40,25 @@
           <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
             <div><p class="eyebrow">DISCOVER</p><h2>Search results</h2><p id="search-summary" class="muted">Enter a search above to get started.</p></div>
             <div class="view-controls btn-group" aria-label="Search result layout">
-              <button class="view-btn btn btn-outline-success active" data-view="grid" data-target="search-results">Grid view</button>
-              <button class="view-btn btn btn-outline-success" data-view="list" data-target="search-results">List view</button>
+              <button class="view-btn btn btn-outline-success active" aria-pressed="true" aria-controls="search-results" data-view="grid" data-target="search-results">Grid view</button>
+              <button class="view-btn btn btn-outline-success" aria-pressed="false" aria-controls="search-results" data-view="list" data-target="search-results">List view</button>
             </div>
           </div>
           <div id="search-status" class="status" role="status"></div>
           <div id="search-results" class="book-grid row g-3"></div>
-          <div id="pagination" class="pagination d-flex align-items-center justify-content-center gap-3 my-4"></div>
+          <div id="pagination" class="pagination d-flex align-items-center justify-content-center gap-3 my-4" aria-label="Search result pages" hidden>
+            <button class="btn btn-outline-success" id="previous-page">Previous</button>
+            <span id="page-number" role="status"></span>
+            <button class="btn btn-outline-success" id="next-page">Next</button>
+          </div>
         </section>
 
         <section id="collection-section" class="content-section hidden">
           <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
             <div><p class="eyebrow">CURATED SHELF</p><h2>Fantasy books</h2><p class="muted">A selection from the Open Library Fantasy subject.</p></div>
             <div class="view-controls btn-group" aria-label="Collection layout">
-              <button class="view-btn btn btn-outline-success active" data-view="grid" data-target="collection-results">Grid view</button>
-              <button class="view-btn btn btn-outline-success" data-view="list" data-target="collection-results">List view</button>
+              <button class="view-btn btn btn-outline-success active" aria-pressed="true" aria-controls="collection-results" data-view="grid" data-target="collection-results">Grid view</button>
+              <button class="view-btn btn btn-outline-success" aria-pressed="false" aria-controls="collection-results" data-view="list" data-target="collection-results">List view</button>
             </div>
           </div>
           <div id="collection-status" class="status" role="status">Loading the Fantasy collection...</div>
@@ -62,7 +66,7 @@
         </section>
       </div>
 
-      <aside class="details-panel col-12 col-lg-4" id="details-panel">
+      <aside class="details-panel col-12 col-lg-4" id="details-panel" aria-label="Book details" tabindex="-1">
         <div class="details-placeholder card card-body shadow-sm">
           <span class="detail-icon">✦</span>
           <h2>Book details</h2>
@@ -79,7 +83,7 @@
     <article class="col-12 col-sm-6 col-xl-4">
       <button class="book-select card h-100 w-100 text-start shadow-sm" data-work-id="{{workId}}" aria-label="View details for {{title}}">
         <span class="cover-wrap bg-light rounded-top">
-          <img src="{{cover}}" alt="Cover of {{title}}" loading="lazy" onerror="this.onerror=null;this.src='https://placehold.co/150x220/f0eee7/53624e?text=No+Cover'">
+          {{#cover}}<img src="{{cover}}" alt="Cover of {{title}}" loading="lazy">{{/cover}} <span class="cover-fallback" {{#cover}}hidden{{/cover}}>No cover available</span>
         </span>
         <span class="book-info card-body">
           <strong class="book-title">{{title}}</strong>
@@ -93,22 +97,23 @@
   </script>
 
   <script id="table-template" type="x-tmpl-mustache">
-    <div class="col-12"><div class="table-responsive"><table class="table table-striped table-hover align-middle mb-0">
+    <div class="col-12"><div class="table-responsive" role="region" aria-label="Book list" tabindex="0"><table class="table table-striped table-hover align-middle mb-0">
       <caption class="visually-hidden">Books in the current view</caption><thead class="table-dark"><tr><th scope="col">Book</th><th scope="col">Author</th><th scope="col">Year</th><th scope="col">Details</th></tr></thead><tbody>
-      {{#books}}<tr><th scope="row"><img class="table-cover me-2" src="{{cover}}" alt="" onerror="this.onerror=null;this.src='https://placehold.co/150x220?text=No+Cover'">{{title}}</th><td>{{author}}</td><td>{{year}}</td><td><button class="btn btn-sm btn-outline-success book-select" data-work-id="{{workId}}" aria-label="View details for {{title}}">View</button></td></tr>{{/books}}
+      {{#books}}<tr><th scope="row">{{#cover}}<img class="table-cover me-2" src="{{cover}}" alt="" loading="lazy">{{/cover}} <span class="cover-fallback" {{#cover}}hidden{{/cover}}>No cover available</span>{{title}}</th><td>{{author}}</td><td>{{year}}</td><td><button class="btn btn-sm btn-outline-success book-select" data-work-id="{{workId}}" aria-label="View details for {{title}}">View</button></td></tr>{{/books}}
       </tbody></table></div></div>
   </script>
   <script id="details-template" type="x-tmpl-mustache">
     <div class="details-content card card-body shadow-sm">
       <div class="d-flex justify-content-between align-items-center"><p class="eyebrow">SELECTED BOOK</p><button id="close-details" class="btn btn-outline-secondary btn-sm" aria-label="Close details">×</button></div>
-      <img class="detail-cover" src="{{cover}}" alt="Cover of {{title}}" onerror="this.onerror=null;this.src='https://placehold.co/180x260/f0eee7/53624e?text=No+Cover'">
+      <div class="detail-cover text-center">{{#cover}}<img class="img-fluid" src="{{cover}}" alt="Cover of {{title}}" loading="lazy">{{/cover}} <span class="cover-fallback" {{#cover}}hidden{{/cover}}>No cover available</span></div>
+      {{#error}}<p class="status error" role="status">{{error}}</p>{{/error}}
       <h2>{{title}}</h2>
       <p class="detail-author">{{author}}</p>
       <p class="detail-id">Work ID: {{workId}}</p>
       <div class="detail-block"><h3>About this book</h3><p>{{description}}</p></div>
       <div class="detail-block"><h3>Subjects</h3><p>{{subjects}}</p></div>
-      <div class="detail-block"><h3>More information</h3><p>{{publishInfo}}</p><p>{{language}}</p></div>
-      <a class="btn btn-outline-success" href="https://openlibrary.org{{workId}}" target="_blank" rel="noopener">Open Library record ↗</a>
+      <div class="detail-block"><h3>More information</h3><p>{{publishInfo}}</p>{{#language}}<p>{{language}}</p>{{/language}}</div>
+      {{#workId}}<a class="btn btn-outline-success" href="https://openlibrary.org/works/{{workId}}" target="_blank" rel="noopener">Open Library record ↗</a>{{/workId}}
     </div>
   </script>
 </body>

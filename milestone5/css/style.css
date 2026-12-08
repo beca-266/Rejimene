@@ -21,3 +21,12 @@ body { background:#f7f7f2; color:#25362c; }
 .status:not(:empty) { padding:1rem; background:#e5ede3; border-radius:.5rem; margin-bottom:1rem; }
 .status.error { background:#f8d7da; color:#842029; }
 @media(min-width:992px) { .details-panel > .card { position:sticky; top:1rem; } }
+
+[hidden] { display: none !important; }
+.cover-fallback { color: #59665e; font-size: .8rem; }
+.table .cover-fallback { display: block; }
+.details-panel { overflow-wrap: anywhere; scroll-margin: 1rem; }
+.book-select:focus-visible, #details-panel:focus-visible, .table-responsive:focus-visible {
+  outline: 2px solid #24563a;
+  outline-offset: 2px;
+}

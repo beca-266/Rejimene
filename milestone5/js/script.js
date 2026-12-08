@@ -1,206 +1,211 @@
 $(function () {
+  const API = "https://openlibrary.org";
   const PAGE_SIZE = 10;
+  const MAX_RESULTS = 50;
+  const detailsPanel = $("#details-panel");
+  const detailsPlaceholder = detailsPanel.html();
+  const languageNames = new Intl.DisplayNames(["en"], { type: "language" });
   let searchBooks = [];
   let currentPage = 1;
   let currentQuery = "";
+  let searchRequest;
   let collectionBooks = [];
-  let collectionLoaded = false;
-  let searchRequest = 0;
-  let detailRequest = 0;
   let collectionLoading = false;
+  let collectionLoaded = false;
+  let detailSelection;
 
-  function safeText(value, fallback) {
-    if (value === undefined || value === null || value === "") return fallback;
-    if (typeof value === "string") return value;
-    if (typeof value === "number") return String(value);
-    if (value.value) return value.value;
-    return fallback;
+  function getJSON(path, data) {
+    return $.ajax({ url: API + path, data, dataType: "json", timeout: 15000 });
+  }
+
+  function coverURL(id, size = "M") {
+    return id > 0 ? "https://covers.openlibrary.org/b/id/" + id + "-" + size + ".jpg?default=false" : "";
   }
 
   function normalizeBook(book) {
-    const rawKey = book.key || "";
-    const workId = rawKey.startsWith("/works/") ? rawKey : (rawKey.startsWith("OL") && rawKey.endsWith("W") ? "/works/" + rawKey : "");
+    const workId = (book.key || "").replace(/^\/?works\//, "");
     return {
-      workId: workId,
-      title: safeText(book.title, "Title unavailable"),
-      author: safeText((book.author_name || (book.authors || []).map(a => a.name))[0], "Author unavailable"),
-      year: safeText(book.first_publish_year, "Publication year unavailable"),
-      cover: book.cover_i || book.cover_id
-        ? "https://covers.openlibrary.org/b/id/" + (book.cover_i || book.cover_id) + "-M.jpg"
-        : "https://placehold.co/150x220/f0eee7/53624e?text=No+Cover"
+      workId,
+      title: book.title || "Title unavailable",
+      author: (book.author_name || (book.authors || []).map(author => author.name)).filter(Boolean).join(", "),
+      year: book.first_publish_year,
+      cover: coverURL(book.cover_i || book.cover_id),
+      languages: book.language || []
     };
   }
 
-  function renderBooks(books, target) {
-    const template = $("#" + target).hasClass("list-view") ? "#table-template" : "#book-template";
-    const html = Mustache.render($(template).html(), { books: books });
-    $("#" + target).html(html);
+  function render(target, template, data) {
+    target.html(Mustache.render($(template).html(), data));
+    target.find("img").each(function () {
+      function showFallback() {
+        $(this).prop("hidden", true).siblings(".cover-fallback").prop("hidden", false);
+      }
+      $(this).on("error", showFallback);
+      if (this.complete && !this.naturalWidth) showFallback.call(this);
+    });
   }
 
-  function showStatus(target, message, isError) {
-    $("#" + target).text(message).toggleClass("error", !!isError);
+  function renderBooks(books, target) {
+    const template = $(target).hasClass("list-view") ? "#table-template" : "#book-template";
+    render($(target), template, {
+      books: books.map(book => ({
+        ...book,
+        author: book.author || "Author unavailable",
+        year: book.year || "Publication year unavailable"
+      }))
+    });
+  }
+
+  function showStatus(target, message, isError = false) {
+    $(target).text(message).toggleClass("error", isError);
   }
 
   function renderSearchPage() {
     const start = (currentPage - 1) * PAGE_SIZE;
-    renderBooks(searchBooks.slice(start, start + PAGE_SIZE), "search-results");
-    const pages = Math.max(1, Math.ceil(searchBooks.length / PAGE_SIZE));
-    $("#pagination").html(
-      '<button class="btn btn-outline-success" id="previous-page" ' + (currentPage === 1 ? "disabled" : "") + '>Previous</button>' +
-      '<span>Page ' + currentPage + ' of ' + pages + '</span>' +
-      '<button class="btn btn-outline-success" id="next-page" ' + (currentPage === pages ? "disabled" : "") + '>Next</button>'
-    );
-    $("#search-summary").text(searchBooks.length + " books found for “" + currentQuery + "”");
+    const pages = Math.ceil(searchBooks.length / PAGE_SIZE);
+    renderBooks(searchBooks.slice(start, start + PAGE_SIZE), "#search-results");
+    $("#previous-page").prop("disabled", currentPage === 1);
+    $("#next-page").prop("disabled", currentPage === pages);
+    $("#page-number").text("Page " + currentPage + " of " + pages);
+    $("#pagination").prop("hidden", false);
   }
 
   $("#search-form").on("submit", function (event) {
     event.preventDefault();
-    currentQuery = $("#search-input").val().trim();
-    if (!currentQuery) return;
+    const query = $("#search-input").val().trim();
+    if (!query) return;
+    currentQuery = query;
+    searchRequest?.abort();
     $(".tab[data-section=search-section]").trigger("click");
-    const request = ++searchRequest;
     currentPage = 1;
     searchBooks = [];
-    $("#search-results, #pagination").empty();
-    showStatus("search-status", "Searching Open Library...", false);
-    $.ajax({
-      url: "https://openlibrary.org/search.json",
-      data: { q: currentQuery, limit: 50, fields: "key,title,author_name,first_publish_year,cover_i" },
-      dataType: "json"
+    $("#search-results").empty();
+    $("#pagination").prop("hidden", true);
+    $("#search-summary").text("");
+    showStatus("#search-status", "Searching Open Library…");
+    searchRequest = getJSON("/search.json", {
+      q: query,
+      limit: MAX_RESULTS,
+      fields: "key,title,author_name,first_publish_year,cover_i,language"
     }).done(function (data) {
-      if (request !== searchRequest) return;
-      searchBooks = (data.docs || []).slice(0, 50).map(normalizeBook);
+      searchBooks = (data.docs || []).slice(0, MAX_RESULTS).map(normalizeBook);
       if (!searchBooks.length) {
-        showStatus("search-status", "No books found. Try another title, author, or keyword.", false);
-        $("#search-summary").text("0 books found");
+        showStatus("#search-status", "No books found for “" + currentQuery + "”. Try another title, author, or keyword.");
         return;
       }
-      showStatus("search-status", "", false);
+      showStatus("#search-status", "");
+      $("#search-summary").text("Showing " + searchBooks.length + " results for “" + currentQuery + "”");
       renderSearchPage();
-    }).fail(function () {
-      if (request !== searchRequest) return;
-      showStatus("search-status", "Something went wrong while loading books. Please try again.", true);
+    }).fail(function (_, status) {
+      if (status !== "abort") showStatus("#search-status", "Unable to load search results. Please try again.", true);
     });
   });
 
-  $("#pagination").on("click", "#previous-page", function () {
-    if (currentPage > 1) { currentPage--; renderSearchPage(); }
-  });
-  $("#pagination").on("click", "#next-page", function () {
-    if (currentPage < Math.ceil(searchBooks.length / PAGE_SIZE)) { currentPage++; renderSearchPage(); }
+  $("#pagination").on("click", "button", function () {
+    currentPage += this.id === "previous-page" ? -1 : 1;
+    renderSearchPage();
+    if (this.disabled) $(this).siblings("button").trigger("focus");
   });
 
   function loadCollection() {
     if (collectionLoaded || collectionLoading) return;
     collectionLoading = true;
-    showStatus("collection-status", "Loading the Fantasy collection...", false);
-    $.ajax({
-      url: "https://openlibrary.org/subjects/fantasy.json",
-      data: { limit: 10 },
-      dataType: "json"
-    }).done(function (data) {
+    showStatus("#collection-status", "Loading the Fantasy collection…");
+    getJSON("/subjects/fantasy.json", { limit: 10 }).done(function (data) {
       collectionBooks = (data.works || []).slice(0, 10).map(normalizeBook);
       collectionLoaded = true;
-      collectionLoading = false;
-      if (!collectionBooks.length) {
-        showStatus("collection-status", "No books are available in this collection right now.", false);
-        return;
-      }
-      showStatus("collection-status", "", false);
-      renderBooks(collectionBooks, "collection-results");
+      showStatus("#collection-status", collectionBooks.length ? "" : "No books are available in this collection right now.");
+      renderBooks(collectionBooks, "#collection-results");
     }).fail(function () {
+      showStatus("#collection-status", "Unable to load the collection. Select Fantasy collection to retry.", true);
+    }).always(function () {
       collectionLoading = false;
-      showStatus("collection-status", "Unable to load the collection. Please try again later.", true);
     });
   }
 
   $(".tabs").on("click", ".tab", function () {
-    const section = $(this).data("section");
-    $(".tab").removeClass("active");
-    $(this).addClass("active");
+    const section = this.dataset.section;
+    $(this).siblings(".tab").removeClass("active").attr("aria-pressed", false);
+    $(this).addClass("active").attr("aria-pressed", true);
     $(".content-section").addClass("hidden");
     $("#" + section).removeClass("hidden");
     if (section === "collection-section") loadCollection();
   });
 
   $(".view-controls").on("click", ".view-btn", function () {
-    const target = $(this).data("target");
-    const view = $(this).data("view");
-    $(this).siblings(".view-btn").removeClass("active");
-    $(this).addClass("active");
-    $("#" + target).toggleClass("list-view", view === "list");
-    $(this).siblings().attr("aria-pressed", "false");
-    $(this).attr("aria-pressed", "true");
+    $(this).siblings(".view-btn").removeClass("active").attr("aria-pressed", false);
+    $(this).addClass("active").attr("aria-pressed", true);
+    const target = this.dataset.target;
+    $("#" + target).toggleClass("list-view", this.dataset.view === "list");
     if (target === "search-results" && searchBooks.length) renderSearchPage();
-    if (target === "collection-results" && collectionLoaded) renderBooks(collectionBooks, target);
+    if (target === "collection-results" && collectionBooks.length) renderBooks(collectionBooks, "#collection-results");
   });
 
-  function showBookDetails(workId, fallbackBook) {
-    const request = ++detailRequest;
-    if (!workId) {
-      $("#details-panel").html("<p>More details are not available for this book.</p>");
-      return;
-    }
-    $("#details-panel").html('<p class="muted">Loading book details...</p>');
-    $.ajax({
-      url: "https://openlibrary.org" + workId + ".json",
-      dataType: "json"
-    }).done(function (work) {
-      const authorKeys = (work.authors || []).slice(0, 5).map(a => a.author && a.author.key).filter(Boolean);
-      const authorRequests = authorKeys.map(key => $.getJSON("https://openlibrary.org" + key + ".json"));
-      const authorPromise = authorRequests.length ? $.when.apply($, authorRequests) : $.Deferred().resolve().promise();
-      authorPromise.always(function () {
-        if (request !== detailRequest) return;
-        let authors = [];
-        if (authorRequests.length === 1) {
-          const response = arguments[0];
-          if (response && response.name) authors.push(response.name);
-        } else if (authorRequests.length > 1) {
-          for (let i = 0; i < authorRequests.length; i++) {
-            const response = arguments[i] && arguments[i][0];
-            if (response && response.name) authors.push(response.name);
-          }
-        }
-        const desc = typeof work.description === "string" ? work.description :
-          (work.description && work.description.value) || "No description is available for this book.";
-        const subjects = (work.subjects || []).slice(0, 10).join(", ") || "No subjects listed.";
-        const detail = {
-          title: safeText(work.title, fallbackBook.title),
-          workId: workId,
-          author: authors.join(", ") || fallbackBook.author || "Author information unavailable.",
-          cover: fallbackBook.cover,
-          description: desc,
-          subjects: subjects,
-          publishInfo: fallbackBook.year !== "Publication year unavailable" ? "First published: " + fallbackBook.year : "Publication information unavailable.",
-          language: "Language information may not be available for every record."
-        };
-        $("#details-panel").html(Mustache.render($("#details-template").html(), detail));
-      });
-    }).fail(function () {
-      if (request !== detailRequest) return;
-      $("#details-panel").html('<div class="details-content card card-body shadow-sm"><h2>' + $("<div>").text(fallbackBook.title).html() + '</h2><p>Unable to retrieve additional details. Please try another book.</p></div>');
+  function renderDetails(selection, work = {}, authors = [], error = "") {
+    if (detailSelection !== selection) return;
+    const { book } = selection;
+    const coverId = (work.covers || []).find(id => id > 0);
+    const languageCodes = book.languages.filter(code => /^[a-z]{2,3}$/i.test(code));
+    const languages = [...new Set(languageCodes.map(code => languageNames.of(code)))];
+    const description = typeof work.description === "string" ? work.description : work.description?.value;
+    render(detailsPanel, "#details-template", {
+      title: work.title || book.title,
+      workId: /^OL\d+W$/.test(book.workId) ? book.workId : "",
+      author: book.author || authors.join(", ") || "Author information unavailable.",
+      cover: coverURL(coverId, "L") || book.cover,
+      description: description?.trim() || "No description is available for this book.",
+      subjects: (work.subjects || []).slice(0, 10).join(", ") || "No subjects listed.",
+      publishInfo: work.first_publish_date || book.year
+        ? "First published: " + (work.first_publish_date || book.year)
+        : "Publication information unavailable.",
+      language: languages.length ? "Languages across editions: " + languages.join(", ") : "",
+      error
     });
   }
 
-  $(document).on("click", ".book-select", function () {
-    const workId = $(this).data("work-id");
-    const allBooks = searchBooks.concat(collectionBooks);
-    const book = allBooks.find(item => item.workId === workId);
-    if (book) {
-      showBookDetails(workId, book);
-      if (window.innerWidth < 992) document.getElementById("details-panel").scrollIntoView({behavior: "smooth"});
+  $(".book-grid").on("click", ".book-select", function () {
+    const books = this.closest("#search-results") ? searchBooks : collectionBooks;
+    const book = books.find(item => item.workId === this.dataset.workId);
+    if (!book) return;
+
+    const selection = { book, trigger: this };
+    detailSelection = selection;
+    detailsPanel.html('<p class="status" role="status">Loading book details…</p>');
+    detailsPanel.trigger("focus");
+    detailsPanel[0].scrollIntoView({ block: "nearest" });
+    if (!/^OL\d+W$/.test(book.workId)) {
+      renderDetails(selection, {}, [], "An Open Library work record is unavailable for this result.");
+      return;
     }
+
+    getJSON("/works/" + book.workId + ".json").done(async function (work) {
+      if (detailSelection !== selection) return;
+      const authorKeys = book.author ? [] : (work.authors || [])
+        .map(role => role.author?.key)
+        .filter(key => /^\/authors\/OL\d+A$/.test(key || ""));
+      const responses = await Promise.allSettled(authorKeys.map(key => getJSON(key + ".json")));
+      const authors = responses.flatMap(response => response.value?.name || []);
+      renderDetails(selection, work, authors);
+    }).fail(function () {
+      renderDetails(selection, {}, [], "Unable to retrieve additional details. Select the book to retry.");
+    });
   });
 
-  $("#details-panel").on("click", "#close-details", function () {
-    detailRequest++;
-    $("#details-panel").html('<div class="details-placeholder card card-body shadow-sm"><span class="detail-icon">✦</span><h2>Book details</h2><p>Select a book to see more information here. Your search and collection will stay right where they are.</p></div>');
-  });
-
-  $(".collection-link").on("click", function (event) {
+  $(".navbar-nav").on("click", ".nav-link", function (event) {
     event.preventDefault();
-    $(".tab[data-section=collection-section]").trigger("click");
-    document.getElementById("collection-section").scrollIntoView({behavior: "smooth"});
+    const collection = this.hash === "#collection-section";
+    const section = collection ? "collection-section" : "search-section";
+    $(".tab[data-section=" + section + "]").trigger("click");
+    bootstrap.Collapse.getInstance("#siteNav")?.hide();
+    if (collection) $(".tab[data-section=collection-section]").trigger("focus");
+    else $("#search-input").trigger("focus");
   });
-  loadCollection();
+
+  detailsPanel.on("click", "#close-details", function () {
+    const trigger = detailSelection.trigger;
+    detailSelection = undefined;
+    detailsPanel.html(detailsPlaceholder);
+    if (trigger.offsetParent) trigger.focus();
+    else $(".tab.active").trigger("focus");
+  });
 });
